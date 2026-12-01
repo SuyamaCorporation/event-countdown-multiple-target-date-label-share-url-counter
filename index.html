@@ -1,0 +1,559 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>イベントカウントダウン 複数目標日カウンター</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @keyframes fade-slide {
+      from { opacity: 0; transform: translateY(-8px); }
+      to   { opacity: 1; transform: none; }
+    }
+    .fade-slide { animation: fade-slide 0.3s ease; }
+    @keyframes tick-flash {
+      0%   { opacity: 1; }
+      50%  { opacity: 0.6; }
+      100% { opacity: 1; }
+    }
+    .ticking .secs-num { animation: tick-flash 1s ease infinite; }
+    @keyframes expire-pulse {
+      0%   { box-shadow: 0 0 0 0 rgba(239,68,68,0.5); }
+      70%  { box-shadow: 0 0 0 12px rgba(239,68,68,0); }
+      100% { box-shadow: 0 0 0 0 rgba(239,68,68,0); }
+    }
+    .expiring { animation: expire-pulse 1s ease infinite; }
+  </style>
+</head>
+<body class="bg-gray-950 text-gray-100 min-h-screen flex flex-col items-center py-8 px-4">
+
+  <!-- Header -->
+  <header class="w-full max-w-4xl mb-6">
+    <div class="flex items-center gap-3">
+      <div class="w-10 h-10 bg-indigo-700 rounded-xl flex items-center justify-center text-xl">⏳</div>
+      <div>
+        <h1 class="text-2xl font-bold text-indigo-400 tracking-tight leading-tight">イベントカウントダウン</h1>
+        <p class="text-gray-500 text-xs">複数のイベントまでの残り時間をリアルタイム表示</p>
+      </div>
+      <div class="ml-auto flex items-center gap-2">
+        <span id="active-count-badge" class="bg-indigo-900 text-indigo-300 text-xs font-bold px-2.5 py-1 rounded-full" aria-label="アクティブなイベント数">0件</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="w-full max-w-4xl space-y-6">
+
+    <!-- ===== Add Event Form ===== -->
+    <section class="bg-gray-900 rounded-2xl p-5 border border-gray-800" aria-label="イベント追加フォーム" role="form">
+      <h2 class="text-base font-semibold text-gray-200 mb-4">新しいイベントを追加</h2>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div>
+          <label for="event-label" class="block text-sm text-gray-400 mb-1">イベント名 <span class="text-red-400">*</span></label>
+          <input
+            id="event-label"
+            type="text"
+            placeholder="例: 誕生日パーティー"
+            maxlength="50"
+            aria-label="イベント名入力"
+            aria-required="true"
+            class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-100 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          />
+        </div>
+        <div>
+          <label for="event-date" class="block text-sm text-gray-400 mb-1">目標日時 <span class="text-red-400">*</span></label>
+          <input
+            id="event-date"
+            type="datetime-local"
+            aria-label="目標日時入力"
+            aria-required="true"
+            class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          />
+        </div>
+        <div>
+          <label for="event-emoji" class="block text-sm text-gray-400 mb-1">絵文字アイコン</label>
+          <input
+            id="event-emoji"
+            type="text"
+            placeholder="🎉"
+            maxlength="4"
+            value="🎉"
+            aria-label="絵文字アイコン入力"
+            class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-100 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          />
+        </div>
+        <div>
+          <label for="event-color" class="block text-sm text-gray-400 mb-1">カラーテーマ</label>
+          <select
+            id="event-color"
+            aria-label="カラーテーマ選択"
+            class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          >
+            <option value="indigo">インディゴ</option>
+            <option value="rose">ローズ</option>
+            <option value="emerald">エメラルド</option>
+            <option value="amber">アンバー</option>
+            <option value="sky">スカイ</option>
+            <option value="violet">バイオレット</option>
+            <option value="pink">ピンク</option>
+            <option value="teal">ティール</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Error message -->
+      <div id="add-error" class="text-red-400 text-xs mt-3 hidden bg-red-950 border border-red-800 rounded-lg px-3 py-2" role="alert" aria-live="assertive"></div>
+
+      <!-- Submit button -->
+      <button
+        id="add-event-btn"
+        aria-label="イベントを追加"
+        class="mt-4 w-full bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-700 text-white font-semibold py-2.5 rounded-xl transition text-sm"
+      >+ イベントを追加</button>
+
+      <!-- Emoji quick picks -->
+      <div class="mt-3">
+        <p class="text-xs text-gray-600 mb-1.5">クイック絵文字</p>
+        <div id="emoji-picks" class="flex flex-wrap gap-1.5" aria-label="クイック絵文字選択"></div>
+      </div>
+    </section>
+
+    <!-- ===== Sort / filter toolbar ===== -->
+    <div class="flex items-center gap-3 flex-wrap">
+      <span class="text-xs text-gray-500 font-semibold uppercase tracking-widest">並び順:</span>
+      <div class="flex gap-1" role="group" aria-label="並び順選択">
+        <button data-sort="added" aria-pressed="true" class="sort-btn bg-indigo-700 text-white text-xs px-3 py-1.5 rounded-lg transition">追加順</button>
+        <button data-sort="date"  aria-pressed="false" class="sort-btn bg-gray-800 text-gray-400 hover:text-gray-200 text-xs px-3 py-1.5 rounded-lg transition">日付順</button>
+        <button data-sort="name"  aria-pressed="false" class="sort-btn bg-gray-800 text-gray-400 hover:text-gray-200 text-xs px-3 py-1.5 rounded-lg transition">名前順</button>
+      </div>
+    </div>
+
+    <!-- ===== Active Events ===== -->
+    <section aria-label="アクティブなイベント">
+      <div id="events-container" class="space-y-4" role="list" aria-label="アクティブなイベント一覧">
+        <!-- filled by JS -->
+      </div>
+      <div id="empty-msg" class="text-center text-gray-600 py-14 hidden">
+        <p class="text-4xl mb-3" aria-hidden="true">📅</p>
+        <p class="text-sm">イベントがありません。上のフォームから追加してください。</p>
+        <p class="text-xs text-gray-700 mt-1">最大10件まで登録できます</p>
+      </div>
+    </section>
+
+    <!-- ===== Archived Events ===== -->
+    <section id="archive-section" class="hidden" aria-label="期限切れイベント">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-sm font-semibold text-gray-500 flex items-center gap-2">
+          <span>アーカイブ（期限切れ）</span>
+          <span id="archive-count" class="text-xs bg-gray-800 text-gray-500 px-2 py-0.5 rounded-full">0</span>
+        </h2>
+        <button id="clear-archive-btn" aria-label="アーカイブを全て削除" class="text-xs text-gray-600 hover:text-red-400 transition">全削除</button>
+      </div>
+      <div id="archive-container" class="space-y-2" role="list" aria-label="アーカイブイベント一覧"></div>
+    </section>
+
+  </main>
+
+  <footer class="mt-10 text-center text-xs text-gray-700 w-full max-w-4xl">
+    <p>データはブラウザの localStorage に保存されます。最大10件まで登録可能。</p>
+  </footer>
+
+  <script>
+    'use strict';
+
+    const LS_KEY = 'countdown_events_v2';
+    const MAX_EVENTS = 10;
+
+    // ===== Color config =====
+    const COLOR_MAP = {
+      indigo:  { border: 'border-indigo-500',  bg: 'bg-indigo-950',  badge: 'bg-indigo-900 text-indigo-300',  num: 'text-indigo-300',  pill: 'bg-indigo-900 text-indigo-200' },
+      rose:    { border: 'border-rose-500',    bg: 'bg-rose-950',    badge: 'bg-rose-900 text-rose-300',      num: 'text-rose-300',    pill: 'bg-rose-900 text-rose-200' },
+      emerald: { border: 'border-emerald-500', bg: 'bg-emerald-950', badge: 'bg-emerald-900 text-emerald-300',num: 'text-emerald-300', pill: 'bg-emerald-900 text-emerald-200' },
+      amber:   { border: 'border-amber-500',   bg: 'bg-amber-950',   badge: 'bg-amber-900 text-amber-300',    num: 'text-amber-300',   pill: 'bg-amber-900 text-amber-200' },
+      sky:     { border: 'border-sky-500',     bg: 'bg-sky-950',     badge: 'bg-sky-900 text-sky-300',        num: 'text-sky-300',     pill: 'bg-sky-900 text-sky-200' },
+      violet:  { border: 'border-violet-500',  bg: 'bg-violet-950',  badge: 'bg-violet-900 text-violet-300',  num: 'text-violet-300',  pill: 'bg-violet-900 text-violet-200' },
+      pink:    { border: 'border-pink-500',    bg: 'bg-pink-950',    badge: 'bg-pink-900 text-pink-300',      num: 'text-pink-300',    pill: 'bg-pink-900 text-pink-200' },
+      teal:    { border: 'border-teal-500',    bg: 'bg-teal-950',    badge: 'bg-teal-900 text-teal-300',      num: 'text-teal-300',    pill: 'bg-teal-900 text-teal-200' },
+    };
+
+    const EMOJI_PICKS = ['🎉','🎂','🚀','🎊','🏆','🌸','✈️','🎓','💍','🎄','⚽','🎸','📅','🎯','🌟'];
+
+    // ===== State =====
+    let events  = [];
+    let timers  = {};
+    let sortMode= 'added';
+
+    // ===== Persistence =====
+    function loadEvents() {
+      try {
+        const raw = localStorage.getItem(LS_KEY);
+        if (raw) events = JSON.parse(raw);
+      } catch(e) { events = []; }
+    }
+
+    function saveEvents() {
+      try { localStorage.setItem(LS_KEY, JSON.stringify(events)); } catch(e) {}
+    }
+
+    function genId() {
+      return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+    }
+
+    // ===== Time helpers =====
+    function pad(n) { return n < 10 ? '0' + n : '' + n; }
+
+    function getRemainder(targetMs) {
+      const diff = targetMs - Date.now();
+      if (diff <= 0) return null;
+      const totalSec = Math.floor(diff / 1000);
+      return {
+        days:  Math.floor(totalSec / 86400),
+        hours: Math.floor((totalSec % 86400) / 3600),
+        mins:  Math.floor((totalSec % 3600) / 60),
+        secs:  totalSec % 60
+      };
+    }
+
+    function formatTargetDate(isoStr) {
+      const d = new Date(isoStr);
+      return d.toLocaleDateString('ja-JP', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    }
+
+    // ===== Sort =====
+    function getSortedActiveEvents() {
+      const active = events.filter(e => !e.archived);
+      if (sortMode === 'date') {
+        return [...active].sort((a, b) => new Date(a.target) - new Date(b.target));
+      } else if (sortMode === 'name') {
+        return [...active].sort((a, b) => a.label.localeCompare(b.label));
+      }
+      return active; // 'added' — insertion order
+    }
+
+    // ===== Create event card =====
+    function createEventCard(ev) {
+      const col = COLOR_MAP[ev.color] || COLOR_MAP.indigo;
+      const targetMs = new Date(ev.target).getTime();
+
+      const card = document.createElement('div');
+      card.className = 'rounded-2xl border-l-4 p-5 fade-slide ticking ' + col.bg + ' ' + col.border;
+      card.setAttribute('role', 'listitem');
+      card.setAttribute('aria-label', ev.label + ' カウントダウン');
+      card.dataset.id = ev.id;
+
+      // Header row
+      const header = document.createElement('div');
+      header.className = 'flex items-start justify-between mb-4';
+
+      const titleGroup = document.createElement('div');
+      titleGroup.className = 'flex items-center gap-2 flex-1 min-w-0';
+
+      const emojiEl = document.createElement('span');
+      emojiEl.className = 'text-2xl shrink-0';
+      emojiEl.setAttribute('aria-hidden', 'true');
+      emojiEl.textContent = ev.emoji || '🎉';
+
+      const labelWrap = document.createElement('div');
+      labelWrap.className = 'min-w-0';
+      const labelEl = document.createElement('p');
+      labelEl.className = 'font-bold text-base text-white leading-tight truncate';
+      labelEl.textContent = ev.label;
+      const dateEl = document.createElement('p');
+      dateEl.className = 'text-xs text-gray-500 mt-0.5';
+      dateEl.textContent = formatTargetDate(ev.target);
+      labelWrap.appendChild(labelEl);
+      labelWrap.appendChild(dateEl);
+
+      titleGroup.appendChild(emojiEl);
+      titleGroup.appendChild(labelWrap);
+
+      const actions = document.createElement('div');
+      actions.className = 'flex gap-1 ml-2 shrink-0';
+
+      const shareBtn = document.createElement('button');
+      shareBtn.className = 'text-xs text-gray-500 hover:text-indigo-400 bg-gray-800 hover:bg-gray-700 px-2.5 py-1.5 rounded-lg transition';
+      shareBtn.setAttribute('aria-label', ev.label + ' のURLをコピー');
+      shareBtn.textContent = '🔗';
+      shareBtn.addEventListener('click', () => {
+        const url = location.origin + location.pathname + '?event=' + ev.id;
+        navigator.clipboard.writeText(url).then(() => {
+          shareBtn.textContent = '✓';
+          setTimeout(() => { shareBtn.textContent = '🔗'; }, 2000);
+        }).catch(() => {});
+      });
+
+      const delBtn = document.createElement('button');
+      delBtn.className = 'text-xs text-gray-500 hover:text-red-400 bg-gray-800 hover:bg-gray-700 px-2.5 py-1.5 rounded-lg transition';
+      delBtn.setAttribute('aria-label', ev.label + ' を削除');
+      delBtn.textContent = '✕';
+      delBtn.addEventListener('click', () => removeEvent(ev.id));
+
+      actions.appendChild(shareBtn);
+      actions.appendChild(delBtn);
+      header.appendChild(titleGroup);
+      header.appendChild(actions);
+
+      // Countdown grid
+      const grid = document.createElement('div');
+      grid.className = 'grid grid-cols-4 gap-3';
+      grid.setAttribute('aria-live', 'polite');
+      grid.setAttribute('aria-atomic', 'true');
+      grid.setAttribute('aria-label', ev.label + ' の残り時間');
+
+      const unitLabels = ['日', '時間', '分', '秒'];
+      const unitKeys   = ['days', 'hours', 'mins', 'secs'];
+
+      unitKeys.forEach((uk, i) => {
+        const box = document.createElement('div');
+        box.className = 'text-center bg-black bg-opacity-30 rounded-xl py-3';
+
+        const num = document.createElement('span');
+        num.className = 'text-3xl font-mono font-bold block ' + col.num + (uk === 'secs' ? ' secs-num' : '');
+        num.id = 'cnt-' + ev.id + '-' + uk;
+        num.textContent = '00';
+
+        const lbl = document.createElement('span');
+        lbl.className = 'text-xs text-gray-500 mt-1 block';
+        lbl.textContent = unitLabels[i];
+
+        box.appendChild(num);
+        box.appendChild(lbl);
+        grid.appendChild(box);
+      });
+
+      // Progress bar (days used out of total)
+      const progressWrap = document.createElement('div');
+      progressWrap.className = 'mt-4';
+      const progressBar = document.createElement('div');
+      progressBar.className = 'w-full bg-gray-800 rounded-full h-1.5';
+      const progressFill = document.createElement('div');
+      progressFill.className = 'h-1.5 rounded-full transition-all duration-1000 ' + col.border.replace('border-', 'bg-');
+      progressFill.id = 'prog-' + ev.id;
+      progressFill.style.width = '100%';
+      progressBar.appendChild(progressFill);
+      progressWrap.appendChild(progressBar);
+
+      card.appendChild(header);
+      card.appendChild(grid);
+      card.appendChild(progressWrap);
+
+      return card;
+    }
+
+    // ===== Create archive card =====
+    function createArchiveCard(ev) {
+      const card = document.createElement('div');
+      card.className = 'bg-gray-900 border border-gray-800 rounded-xl px-4 py-3 flex items-center justify-between';
+      card.setAttribute('role', 'listitem');
+
+      const info = document.createElement('div');
+      info.className = 'flex items-center gap-2';
+      const emojiEl = document.createElement('span');
+      emojiEl.className = 'text-base';
+      emojiEl.setAttribute('aria-hidden', 'true');
+      emojiEl.textContent = ev.emoji || '🎉';
+      const textEl = document.createElement('div');
+      const nameEl = document.createElement('p');
+      nameEl.className = 'text-sm text-gray-400 font-medium';
+      nameEl.textContent = ev.label;
+      const dateEl = document.createElement('p');
+      dateEl.className = 'text-xs text-gray-600';
+      dateEl.textContent = formatTargetDate(ev.target) + ' に終了';
+      textEl.appendChild(nameEl);
+      textEl.appendChild(dateEl);
+      info.appendChild(emojiEl);
+      info.appendChild(textEl);
+
+      const del = document.createElement('button');
+      del.className = 'text-xs text-gray-600 hover:text-red-400 transition px-2 py-1';
+      del.textContent = '削除';
+      del.setAttribute('aria-label', ev.label + ' をアーカイブから削除');
+      del.addEventListener('click', () => removeEvent(ev.id));
+
+      card.appendChild(info);
+      card.appendChild(del);
+      return card;
+    }
+
+    // ===== Tick a single event =====
+    function tickEvent(ev) {
+      const rem = getRemainder(new Date(ev.target).getTime());
+      if (!rem) {
+        ev.archived = true;
+        saveEvents();
+        renderAll();
+        return;
+      }
+      const setNum = (key, val) => {
+        const el = document.getElementById('cnt-' + ev.id + '-' + key);
+        if (el) el.textContent = pad(val);
+      };
+      setNum('days', rem.days);
+      setNum('hours', rem.hours);
+      setNum('mins', rem.mins);
+      setNum('secs', rem.secs);
+
+      // Progress bar: show how far through the total we are
+      const progEl = document.getElementById('prog-' + ev.id);
+      if (progEl) {
+        const totalMs = new Date(ev.target).getTime() - new Date(ev.created || ev.target).getTime();
+        const remMs   = new Date(ev.target).getTime() - Date.now();
+        const pct     = totalMs > 0 ? Math.max(0, Math.min(100, (remMs / totalMs) * 100)) : 100;
+        progEl.style.width = pct + '%';
+      }
+
+      // Expiring warning: last hour
+      const card = document.querySelector('[data-id="' + ev.id + '"]');
+      if (card) {
+        const totalSecs = rem.days * 86400 + rem.hours * 3600 + rem.mins * 60 + rem.secs;
+        if (totalSecs < 3600) {
+          card.classList.add('expiring');
+        } else {
+          card.classList.remove('expiring');
+        }
+      }
+    }
+
+    // ===== Stop all tickers =====
+    function stopAllTickers() {
+      Object.values(timers).forEach(id => clearInterval(id));
+      timers = {};
+    }
+
+    // ===== Render everything =====
+    function renderAll() {
+      stopAllTickers();
+
+      const container       = document.getElementById('events-container');
+      const archiveContainer= document.getElementById('archive-container');
+      const archiveSection  = document.getElementById('archive-section');
+      const emptyMsg        = document.getElementById('empty-msg');
+      const archiveCount    = document.getElementById('archive-count');
+      const activeBadge     = document.getElementById('active-count-badge');
+
+      container.textContent        = '';
+      archiveContainer.textContent = '';
+
+      const sortedActive = getSortedActiveEvents();
+      const archived     = events.filter(e => e.archived);
+
+      sortedActive.forEach(ev => {
+        const card = createEventCard(ev);
+        container.appendChild(card);
+        tickEvent(ev);
+        timers[ev.id] = setInterval(() => tickEvent(ev), 1000);
+      });
+
+      archived.forEach(ev => {
+        archiveContainer.appendChild(createArchiveCard(ev));
+      });
+
+      archiveCount.textContent = archived.length;
+      archiveSection.classList.toggle('hidden', archived.length === 0);
+      emptyMsg.classList.toggle('hidden', sortedActive.length > 0);
+      activeBadge.textContent = sortedActive.length + '件';
+    }
+
+    // ===== Remove event =====
+    function removeEvent(id) {
+      events = events.filter(e => e.id !== id);
+      saveEvents();
+      renderAll();
+    }
+
+    // ===== Build emoji quick picks =====
+    const emojiPicks = document.getElementById('emoji-picks');
+    EMOJI_PICKS.forEach(em => {
+      const btn = document.createElement('button');
+      btn.className = 'w-9 h-9 flex items-center justify-center bg-gray-800 hover:bg-gray-700 rounded-lg text-lg transition';
+      btn.textContent = em;
+      btn.setAttribute('aria-label', 'アイコンに ' + em + ' を使用');
+      btn.addEventListener('click', () => {
+        document.getElementById('event-emoji').value = em;
+      });
+      emojiPicks.appendChild(btn);
+    });
+
+    // ===== Add event handler =====
+    document.getElementById('add-event-btn').addEventListener('click', () => {
+      const label   = document.getElementById('event-label').value.trim();
+      const dateVal = document.getElementById('event-date').value;
+      const emoji   = document.getElementById('event-emoji').value.trim() || '🎉';
+      const color   = document.getElementById('event-color').value;
+      const errEl   = document.getElementById('add-error');
+      errEl.classList.add('hidden');
+
+      if (!label) {
+        errEl.textContent = 'イベント名を入力してください';
+        errEl.classList.remove('hidden');
+        document.getElementById('event-label').focus();
+        return;
+      }
+      if (!dateVal) {
+        errEl.textContent = '目標日時を選択してください';
+        errEl.classList.remove('hidden');
+        document.getElementById('event-date').focus();
+        return;
+      }
+      const target = new Date(dateVal);
+      if (target <= new Date()) {
+        errEl.textContent = '未来の日時を選択してください';
+        errEl.classList.remove('hidden');
+        return;
+      }
+      const activeCount = events.filter(e => !e.archived).length;
+      if (activeCount >= MAX_EVENTS) {
+        errEl.textContent = '最大' + MAX_EVENTS + '件まで登録できます。古いイベントを削除してください。';
+        errEl.classList.remove('hidden');
+        return;
+      }
+
+      events.push({
+        id: genId(),
+        label,
+        target: target.toISOString(),
+        created: new Date().toISOString(),
+        emoji,
+        color,
+        archived: false
+      });
+      saveEvents();
+
+      document.getElementById('event-label').value = '';
+      document.getElementById('event-date').value  = '';
+      document.getElementById('event-emoji').value = '🎉';
+      renderAll();
+    });
+
+    // Allow Enter key on label input
+    document.getElementById('event-label').addEventListener('keydown', e => {
+      if (e.key === 'Enter') document.getElementById('add-event-btn').click();
+    });
+
+    // Sort buttons
+    document.querySelectorAll('.sort-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        sortMode = btn.dataset.sort;
+        document.querySelectorAll('.sort-btn').forEach(b => {
+          const active = b.dataset.sort === sortMode;
+          b.className = active
+            ? 'sort-btn bg-indigo-700 text-white text-xs px-3 py-1.5 rounded-lg transition'
+            : 'sort-btn bg-gray-800 text-gray-400 hover:text-gray-200 text-xs px-3 py-1.5 rounded-lg transition';
+          b.setAttribute('aria-pressed', String(active));
+        });
+        renderAll();
+      });
+    });
+
+    // Clear archive
+    document.getElementById('clear-archive-btn').addEventListener('click', () => {
+      events = events.filter(e => !e.archived);
+      saveEvents();
+      renderAll();
+    });
+
+    // ===== Init =====
+    loadEvents();
+    renderAll();
+  </script>
+</body>
+</html>
